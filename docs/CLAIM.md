@@ -9,53 +9,55 @@ templates with **numpy** (85–100% live) and clicks precisely. It's what actual
 claimed all 5 accounts on 2026-11-27.
 
 ## What it does
-With **`-All`** it sweeps **every account in the launcher**; without it, just the
-currently-selected one. For each account it:
+**By default it sweeps every account in the launcher and claims for real.** For each
+account it:
 1. launches the client (PLAY NOW),
 2. waits for character-select + the Daily Login Campaigns popup,
 3. finds the `>> Claim <<` button by image match,
-4. **TEST mode** (default): pops a "FOUND" confirmation and does **not** click;
-   **`-Real`**: clicks Claim to claim the gift,
+4. **claims the gift** (default) — or, with **`-Test`**, pops a "FOUND" box and does
+   **not** click,
 5. closes the client (title-bar X → Quit Game → Yes), only ever closing a
    char-select `EVE` window — never an in-game `EVE - <char>` (protects other bots).
 
 ## Requirements
 - Run in your **interactive desktop session, as Administrator** (so input reaches EVE).
-- Python with numpy + PIL (the script points at
-  `C:\Users\paolo\AppData\Local\Programs\Python\Python314\python.exe` — edit `$PyExe` if different).
-- `templates\daily_claim.png`, `templates\quit_yes.png`, `tools\match.py` (all present).
+  The `.exe` requests Administrator automatically via UAC.
+- Python with numpy + PIL. Auto-detected from `PATH` / a per-user install; override with
+  the `EVE_PYEXE` environment variable. (`pip install numpy pillow`.)
+- `templates\daily_claim.png`, `templates\quit_yes.png`, `templates\play_now.png`,
+  `templates\account_icon.png`, `tools\match.py` (all ship in the release).
 
-## Test it (tomorrow, after the daily reset — no real clicking)
-1. Open the EVE launcher, **select an account that still has today's gift unclaimed**.
-2. From the project folder, run (default = TEST, no click):
-   ```powershell
-   .\src\Claim-DailyGifts.ps1
-   ```
-3. It launches that account's client, finds the Claim button, and shows a message box:
-   **"Daily Login CLAIM button FOUND at (x,y)… TEST MODE — it was NOT clicked."**
-   then closes the client. That message = the detection works. ✅
-   (If the account was already claimed, you'll get "Claim button NOT found".)
+## Easiest: the .exe
+Open the EVE launcher, then **double-click `eve-daily-gift-claimer.exe`** and approve UAC.
+It claims today's gift on **every** account, then waits for Enter. For a dry run, run it
+from a terminal as `eve-daily-gift-claimer.exe -Test`.
 
-## Claim for real
+## Dry run first (no clicking)
 ```powershell
-.\src\Claim-DailyGifts.ps1 -Real
+.\src\Claim-DailyGifts.ps1 -Test
 ```
+It launches each account's client, finds the Claim button, and shows a message box:
+**"Daily Login CLAIM button FOUND at (x,y)… TEST MODE — it was NOT clicked."**
+That message = detection works. ✅ (Already-claimed accounts report "Claim NOT found".)
 
-## All accounts
+## Claim for real (default)
 ```powershell
-.\src\Claim-DailyGifts.ps1 -All          # TEST every account (no clicking)
-.\src\Claim-DailyGifts.ps1 -All -Real    # really claim every account
+.\src\Claim-DailyGifts.ps1                 # every account
+.\src\Claim-DailyGifts.ps1 -SelectedOnly   # just the selected account
 ```
 
 ## Options
 | Param | Meaning |
 |-------|---------|
-| *(none)* | TEST mode — find Claim, show "FOUND", **don't** click |
-| `-Real`  | actually click Claim |
-| `-All`   | sweep **every** account in the launcher (auto-detected), not just the selected one |
+| *(none)* | **Claim for real, every account** (default) |
+| `-Test`  | dry run — find Claim, show "FOUND", **don't** click |
+| `-SelectedOnly` | only the currently-selected account (default: all accounts) |
 | `-NoLaunch` | don't start the launcher (assume it's already open) |
-| `-ClientTimeoutSec <n>` | max wait for the popup (default 120) |
-| `-PopupSeconds <n>` | how long the confirmation box stays (default 12, auto-closes) |
+| `-ClientTimeoutSec <n>` | max wait for the popup (default 180) |
+| `-PopupSeconds <n>` | how long the dry-run "FOUND" box stays (default 10, auto-closes) |
+
+> `-Real` and `-All` are still accepted (they're the defaults now): `-Real` forces a real
+> claim even alongside `-Test`.
 
 ## Resolution independence (any screen size / DPI)
 There are **no absolute screen coordinates**. Every click target and search region is a
@@ -71,7 +73,7 @@ So moving/resizing the launcher, a different monitor resolution, or Windows disp
 scaling are all handled automatically. (Proven: on a synthetic 1.25× launcher, all 5
 icons still matched at the right spots.)
 
-## Safe real-claim (`-Real`)
+## Safe real-claim (the default)
 Clicking Claim is done **defensively**, because the Daily popup auto-closes after a few
 minutes idle and a stray click into the character-select screen would **log a character in**.
 So the claim never clicks a stale position:

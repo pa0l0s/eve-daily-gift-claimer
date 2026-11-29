@@ -6,21 +6,32 @@ every account in your launcher — reliably, on any screen resolution or DPI sca
 ### ⬇️ Download
 
 **[Download the latest release](https://github.com/pa0l0s/eve-daily-gift-claimer/releases/latest)**
-— grab the `eve-daily-gift-claimer.zip` asset, unzip it anywhere, and follow
-[Quick start](#quick-start).
+— grab the `eve-daily-gift-claimer.zip` asset and unzip it anywhere.
+
+### ▶️ Easiest way to run
+
+1. Open the EVE launcher (where your accounts are listed).
+2. **Double-click `eve-daily-gift-claimer.exe`** in the unzipped folder and approve the
+   Administrator (UAC) prompt.
+
+That's it — it sweeps **every account** and **claims today's gift for real**, then you
+press Enter to close. Want a dry run first? Open a terminal in the folder and run
+`eve-daily-gift-claimer.exe -Test` (finds the button, clicks nothing).
+
+> One-time prerequisite: **Python** with **numpy** and **Pillow** installed (the matching
+> engine). See [Requirements](#requirements).
 
 ---
 
 ## What it does
 
-With **`-All`** it sweeps **every account in the launcher**; without it, just the
-currently-selected one. For each account it:
+By default it sweeps **every account in the launcher**. For each account it:
 
 1. launches the client (clicks **PLAY NOW**),
 2. waits for character-select and the *Daily Login Campaigns* popup,
 3. finds the `>> Claim <<` button by image match,
-4. **TEST mode** (default): shows a "FOUND" box and does **not** click;
-   **`-Real`**: claims the gift,
+4. **claims the gift** (default) — or, with **`-Test`**, just shows a "FOUND" box and
+   clicks nothing,
 5. closes the client (title-bar X → *Quit Game* → *Yes*).
 
 It is **portable**: accounts are detected by the generic per-account icon
@@ -35,30 +46,33 @@ window size — so it works at 1080p, 1440p, 4K, or under Windows display scalin
 ## Requirements
 
 - **Windows** with the EVE launcher installed.
-- Run in your **interactive desktop session, as Administrator** (so synthetic input
-  reaches EVE).
+- Runs **as Administrator** (the `.exe` requests this automatically via UAC) so synthetic
+  input reaches EVE.
 - **Python** with **numpy** and **Pillow (PIL)**. Auto-detected from `PATH` or a per-user
   install; override with the `EVE_PYEXE` environment variable if needed.
-- Edit `$LauncherExe` at the top of `src/Claim-DailyGifts.ps1` if your EVE launcher is
-  not at `C:\EVE\eve-online.exe`.
+  - Install Python from python.org, then: `pip install numpy pillow`
+- Edit `$LauncherExe` at the top of `src\Claim-DailyGifts.ps1` if your EVE launcher is
+  not at `C:\EVE\eve-online.exe` (only needed if you rebuild; the `.exe` reads it too).
 
-## Quick start
+## Usage
 
-1. Open the EVE launcher and select an account that still has today's gift **unclaimed**.
-2. From the project folder, run a safe **TEST** (finds the button, clicks nothing):
-   ```powershell
-   .\src\Claim-DailyGifts.ps1
-   ```
-   You get a "Claim button FOUND" box — detection works. ✅
-3. Claim for real:
-   ```powershell
-   .\src\Claim-DailyGifts.ps1 -Real
-   ```
-4. All accounts at once:
-   ```powershell
-   .\src\Claim-DailyGifts.ps1 -All          # TEST every account (no clicking)
-   .\src\Claim-DailyGifts.ps1 -All -Real     # really claim every account
-   ```
+The `.exe` and the PowerShell script take the same switches. **Defaults = claim for real,
+all accounts.**
+
+| Command | What it does |
+|---------|--------------|
+| `eve-daily-gift-claimer.exe` | **Claim for real, every account** (default) |
+| `eve-daily-gift-claimer.exe -Test` | Dry run — find the button, click nothing, every account |
+| `eve-daily-gift-claimer.exe -SelectedOnly` | Claim only the currently-selected account |
+| `eve-daily-gift-claimer.exe -Test -SelectedOnly` | Dry run on just the selected account |
+
+Prefer PowerShell? Same flags:
+
+```powershell
+.\src\Claim-DailyGifts.ps1            # claim for real, every account (default)
+.\src\Claim-DailyGifts.ps1 -Test      # dry run, every account
+.\src\Claim-DailyGifts.ps1 -SelectedOnly
+```
 
 Full documentation: **[docs/CLAIM.md](docs/CLAIM.md)**.
 
@@ -85,7 +99,17 @@ server-side, so it retries, verifying each time, up to 3 clicks.
 
 - Only ever closes a character-select window titled exactly `EVE` — never an in-game
   `EVE - <character>` window.
-- TEST mode is the default; you must pass `-Real` to spend a claim.
+- Pass `-Test` for a dry run that spends no claim.
+
+## Build the .exe yourself
+
+```powershell
+Install-Module ps2exe -Scope CurrentUser
+Invoke-ps2exe -inputFile src\Claim-DailyGifts.ps1 -outputFile eve-daily-gift-claimer.exe `
+  -title 'EVE daily-gift claimer' -version '1.1.0.0' -requireAdmin -STA
+```
+
+Keep the `.exe` next to the `templates\` and `tools\` folders (it finds them automatically).
 
 ## License
 

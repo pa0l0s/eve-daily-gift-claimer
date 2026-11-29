@@ -12,25 +12,27 @@
 
     Requires: Python with numpy+PIL (see $PyExe), templates\*.png, tools\match.py.
 
-.PARAMETER Real
-    Actually click Claim. WITHOUT it, TEST mode: find Claim, show a "FOUND" box,
-    do NOT click (no claim spent).
-.PARAMETER All
-    Sweep EVERY account in the launcher, not just the selected one. Accounts are found
-    by matching the generic per-account icon (person-in-hexagon on every row), so the
-    count auto-adapts - add/remove accounts, or run on another PC, with no config change.
+.PARAMETER Test
+    DRY RUN: find the Claim button and show a "FOUND" box, but do NOT click (no claim
+    spent). Without it, the default is to CLAIM FOR REAL.
+.PARAMETER SelectedOnly
+    Only the currently-selected account. Without it, the default is to sweep EVERY
+    account in the launcher (accounts are found by matching the generic per-account
+    icon, so the count auto-adapts - add/remove accounts, or run on another PC).
 
 .EXAMPLE
-    .\src\Claim-DailyGifts.ps1 -All          # TEST all accounts (no clicking)
+    .\src\Claim-DailyGifts.ps1                # CLAIM FOR REAL, every account (default)
 .EXAMPLE
-    .\src\Claim-DailyGifts.ps1 -All -Real     # really claim every account
+    .\src\Claim-DailyGifts.ps1 -Test          # dry run (no clicking), every account
 .EXAMPLE
-    .\src\Claim-DailyGifts.ps1                # TEST just the selected account
+    .\src\Claim-DailyGifts.ps1 -SelectedOnly  # claim only the currently-selected account
 #>
 [CmdletBinding()]
 param(
-    [switch] $Real,
-    [switch] $All,
+    [switch] $Test,          # DRY RUN: find Claim, show a box, click nothing (default: claim for real)
+    [switch] $SelectedOnly,  # only the selected account (default: sweep ALL accounts)
+    [switch] $Real,          # legacy / explicit "real" (real is the default anyway)
+    [switch] $All,           # legacy / explicit "all"  (all is the default anyway)
     [int]    $PopupSeconds     = 10,
     [int]    $ClientTimeoutSec = 180,   # slow/late client launches (esp. the 5th in a row) need headroom
     [switch] $NoLaunch,
@@ -38,8 +40,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Test = -not $Real
-$Root = Split-Path -Parent $PSScriptRoot
+# Defaults: CLAIM FOR REAL, ALL accounts. Opt out with -Test and/or -SelectedOnly.
+$Test = $Test -and -not $Real      # -Real forces real even if -Test was also given
+$Real = -not $Test
+$All  = -not $SelectedOnly          # sweeping all accounts is the default; -SelectedOnly limits to one
+
+# Base dir works whether this runs as src\Claim-DailyGifts.ps1 OR as a compiled .exe at the
+# project root. Root = whichever of (base, base's parent) actually holds the templates folder.
+$base = if ($PSScriptRoot) { $PSScriptRoot }
+        else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
+$Root = $base
+if (-not (Test-Path (Join-Path $Root 'templates'))) {
+    $parent = Split-Path -Parent $base
+    if ($parent -and (Test-Path (Join-Path $parent 'templates'))) { $Root = $parent }
+}
 $Tpl  = Join-Path $Root 'templates'
 $Cap  = Join-Path $Root 'captures'
 $Match = Join-Path $Root 'tools\match.py'
@@ -511,3 +525,6 @@ if ($All) {
 }
 Save-Positions
 Log "All done." 'Cyan'
+# When launched as the compiled .exe (no $PSScriptRoot), keep the console open so the
+# user can read the result instead of the window vanishing on a double-click.
+if (-not $PSScriptRoot) { Write-Host "`nPress Enter to close..." -ForegroundColor DarkGray; [void](Read-Host) }
