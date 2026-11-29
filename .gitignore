@@ -1,0 +1,30 @@
+# --- Privacy: never commit anything that can identify accounts/characters ---
+# Screenshots & bridge request dumps (show account & character names)
+captures/
+# Real account roster: emails / login identifiers
+config/
+# Per-account templates (may contain character portraits)
+templates/acc_sel_*.png
+templates/acc1_*.png
+templates/acc2_*.png
+templates/acc3_*.png
+templates/acc4_*.png
+templates/acc5_*.png
+
+# --- Runtime / generated ---
+logs/
+runtime/
+state/
+*.log
+
+# --- Superseded Auto Macro Recorder approach ---
+*.amr
+
+# --- Python ---
+__pycache__/
+*.pyc
+
+# --- OS noise ---
+Thumbs.db
+desktop.ini
+.DS_Store
