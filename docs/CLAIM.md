@@ -106,26 +106,28 @@ didn't take, click 2 claimed, no stray login.)
   pixel-share match, optionally over several template scales (`--tplscales`) and returning
   all matches (`--all`). Prints `RESULT found=.. score=.. cx=.. cy=..`.
 - Tunables at the top of the script: the fractional regions `$PlayNowFrac`, `$ClaimFrac`,
-  `$YesFrac`, `$AccountIconFrac`; reference sizes; templates. Claim threshold 0.80 (live
-  Claim ≈0.93, no-Claim ≈0.68); Yes 0.72; PLAY NOW 0.70; account icon 0.85 (tol 30).
+  `$YesFrac`, `$BadgeFrac`; reference sizes; templates. Claim threshold 0.80 (live
+  Claim ≈0.93, no-Claim ≈0.68); Yes 0.72; PLAY NOW 0.70; account badge 0.76 (tol 24).
 
 ## Multi-account selection (portable — no per-account config)
-`-All` finds every account by matching the **generic account icon** — the
-person-in-hexagon that sits on every account row (`templates/account_icon.png`),
-identical across accounts. One template → N matches = N accounts, in stable
-top-to-bottom order. This means:
+Every account is found by matching its **subscription badge** — the Omega/Alpha hexagon
+shown on every account row (`templates/omega.png`, `templates/alpha.png`). Every row has
+exactly one, so the combined match count = number of accounts, in stable top-to-bottom
+order. This is used instead of the old person-in-hexagon icon, which some launcher builds
+don't render (e.g. ones that show account login names as text). It means:
 - **Add or remove an account** → the sweep adapts automatically (no new images).
-- **Runs on any PC** with any accounts in the launcher — nothing is hard-coded to
-  *these* 5 accounts.
+- **Runs on any PC / any launcher build** — nothing is hard-coded to *these* accounts.
 
-For each account it re-screenshots, re-detects the icons (handling the launcher's
-reflow, where the selected account expands and the rest collapse), and **clicks the
-i-th icon** to select account *i*. Clicking an already-selected account's icon is a
-harmless no-op (verified live). Detection tuning (top of script): region
-`$AccountIconRegion`, `$AccountIconTol = 30` (survives the varying per-row
-backgrounds), `$AccountIconThresh = 0.85`, `$AccountIconScale = 1`.
+For each account it re-screenshots, re-detects the badges (handling the launcher's reflow,
+where the selected account expands and the rest collapse), and clicks the row **just left
+of the i-th badge** (never on the badge itself) to select account *i*. Badges are matched
+in a narrow column (`$BadgeFrac`, x≈0.49 of the content width) at full resolution over a
+few scales, then filtered to one vertical column so stray matches are dropped. Detection
+tuning (top of script): `$BadgeTol = 24`, `$BadgeThresh = 0.76`, `$BadgeScales`.
+Validated live on two different launcher builds (one with the person-icon, one without).
 
-> Note: the old per-account `templates/acc_sel_*.png` strips are no longer used.
+> Note: the old per-account `templates/acc_sel_*.png` strips and the single
+> `account_icon.png` are no longer used.
 
 > The AMR macro attempt (`DailyGift.amr`, `tools/build_daily.py`) is superseded by this
 > script — kept only for reference. AMR couldn't reliably match the Claim/Yes buttons.

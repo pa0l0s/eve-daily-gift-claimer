@@ -34,9 +34,9 @@ By default it sweeps **every account in the launcher**. For each account it:
    clicks nothing,
 5. closes the client (title-bar X → *Quit Game* → *Yes*).
 
-It is **portable**: accounts are detected by the generic per-account icon
-(person-in-hexagon on every row), so adding/removing accounts or moving to another PC
-needs no configuration. And it is **resolution-independent**: every click target is a
+It is **portable**: accounts are detected by the per-account subscription badge (the
+Omega/Alpha hexagon on every row), which every launcher build shows, so adding/removing
+accounts or moving to another PC needs no configuration. And it is **resolution-independent**: every click target is a
 fraction of the live window rect, and templates are matched at a scale derived from the
 window size — so it works at 1080p, 1440p, 4K, or under Windows display scaling.
 

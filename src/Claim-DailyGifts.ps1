@@ -59,18 +59,23 @@ $Cap  = Join-Path $Root 'captures'
 $Match = Join-Path $Root 'tools\match.py'
 if (-not (Test-Path $Cap)) { New-Item -ItemType Directory -Path $Cap -Force | Out-Null }
 
-# Python with numpy + PIL. Override with $env:EVE_PYEXE; otherwise auto-detect from PATH
-# or a per-user Python install, falling back to 'python'.
-$PyExe = $env:EVE_PYEXE
-if (-not $PyExe -or -not (Test-Path $PyExe)) {
-    $PyExe = (Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+# Python with numpy + PIL. Override with $env:EVE_PYEXE; otherwise pick the first candidate
+# (PATH python, then per-user Python installs) that can actually import numpy + PIL. Some
+# machines have a python on PATH that lacks numpy (e.g. another tool's venv), so we must
+# verify, not just take the first python found.
+$PyExe = $null
+$pyCands = @()
+if ($env:EVE_PYEXE) { $pyCands += $env:EVE_PYEXE }
+$pathPy = (Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($pathPy) { $pyCands += $pathPy }
+$pyCands += @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python*\python.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending | Select-Object -Expand FullName)
+foreach ($c in ($pyCands | Select-Object -Unique)) {
+    if (-not $c) { continue }
+    try { & $c -c 'import numpy, PIL' 2>$null | Out-Null } catch { continue }
+    if ($LASTEXITCODE -eq 0) { $PyExe = $c; break }
 }
-if (-not $PyExe) {
-    $cand = Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python*\python.exe" -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending | Select-Object -First 1
-    if ($cand) { $PyExe = $cand.FullName }
-}
-if (-not $PyExe) { $PyExe = 'python' }
+if (-not $PyExe) { $PyExe = if ($env:EVE_PYEXE) { $env:EVE_PYEXE } else { 'python' } }
 
 $LauncherExe  = 'C:\EVE\eve-online.exe'
 $LauncherArgs = '--product=eve-online'
@@ -94,13 +99,18 @@ $PlayNowFrac = @(0.48, 0.46, 0.78, 0.62)       # launcher: PLAY NOW button area
 $ClaimFrac   = @(0.56, 0.66, 0.78, 0.86)       # client:   Daily Login "Claim" button
 $YesFrac     = @(0.34, 0.46, 0.52, 0.70)       # client:   Quit Game "Yes" button
 
-# Account selection: match the GENERIC per-account icon (person-in-hexagon on every row,
-# identical across accounts). One template -> N matches = N accounts, stable top-to-bottom.
-# Portable: no per-account images; auto-adapts to added/removed accounts and any PC.
-$AccountIconTpl  = 'account_icon.png'
-$AccountIconFrac = @(0.42, 0.09, 0.50, 0.74)   # launcher: narrow vertical icon column
-$AccountIconTol  = 30                           # higher tol: icon survives varying row backgrounds
-$AccountIconThresh = 0.85
+# Account detection: match the per-account SUBSCRIPTION BADGE - the Omega/Alpha hexagon
+# shown on EVERY account row. This is present on every launcher build, unlike the old
+# person-in-hexagon icon which some launchers (e.g. ones that show account names as text)
+# don't render. Every row has exactly one badge (Omega OR Alpha), so the combined match
+# count = number of accounts, stable top-to-bottom. Portable: no per-account images.
+$OmegaTpl    = 'omega.png'
+$AlphaTpl    = 'alpha.png'
+$BadgeFrac   = @(0.44, 0.08, 0.54, 0.74)        # launcher: NARROW badge column (x~0.49 on
+                                                 # every launcher) - keeps the scale-1 match fast
+$BadgeTol    = 24                                # tight enough to keep Omega and Alpha distinct
+$BadgeThresh = 0.76                              # self ~1.0; cross-machine ~0.81 (X/Y filter cleans noise)
+$BadgeScales = @(0.8, 0.9, 1.0)                  # badge pixel size varies a little by launcher build
 
 # Settle time after switching account (the launcher reflows; PLAY NOW must be ready).
 $SwitchSettleMs = 2500
@@ -343,46 +353,68 @@ function Close-Client {
     if (Get-EveClient) { Log 'WARNING: a char-select client is still open after close attempts.' 'Red' }
 }
 
-# Find EVERY account icon in the launcher, top-to-bottom = account order. Returns an
-# array of @{X;Y;Score}. Count = number of accounts (auto-detected, any PC/any roster).
-function Get-AccountIcons {
-    $tp = Join-Path $Tpl $AccountIconTpl
-    if (-not (Test-Path $tp)) { Log "Account-icon template missing: $tp" 'Red'; return @() }
+# Find EVERY account in the launcher via its Omega/Alpha subscription badge, top-to-bottom =
+# account order. Returns an array of @{X;Y;Score;Kind}. Count = number of accounts.
+function Get-AccountBadges {
     $rect = Get-ContentRect (Get-Launcher)
     if (-not $rect) { Log "Launcher window not found." 'Red'; return @() }
     $shot = Join-Path $Cap 'launcher_scan.png'; Get-Shot $shot
-    $r = Get-Region $rect $AccountIconFrac
-    # Icons are small -> match at full res (scale 1); keep it light with 3 scales.
-    $scales = Get-TplScales $rect $LauncherRefW @(0.90, 1.00, 1.10)
-    $out = & $PyExe $Match $shot $tp $r[0] $r[1] $r[2] $r[3] `
-            '--all' '--scale' 1 '--tol' $AccountIconTol '--thresh' (Inv $AccountIconThresh) '--tplscales' $scales 2>&1
-    $icons = @()
-    foreach ($line in ($out | Select-String '^RESULT ')) {
-        if ($line.ToString() -match 'found=(\d) score=([\d.]+) cx=(\d+) cy=(\d+)') {
-            $score = 0.0
-            [void][double]::TryParse($Matches[2], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$score)
-            $icons += [pscustomobject]@{ X = [int]$Matches[3]; Y = [int]$Matches[4]; Score = $score }
+    $r = Get-Region $rect $BadgeFrac
+    $scales = ($BadgeScales | ForEach-Object { Inv $_ }) -join ','
+    $found = @()
+    foreach ($pair in @(@($OmegaTpl, 'omega'), @($AlphaTpl, 'alpha'))) {
+        $tp = Join-Path $Tpl $pair[0]
+        if (-not (Test-Path $tp)) { Log "Badge template missing: $tp" 'Red'; continue }
+        # Badges are small -> match at full res (scale 1) over a broad scale set.
+        $out = & $PyExe $Match $shot $tp $r[0] $r[1] $r[2] $r[3] `
+                '--all' '--scale' 1 '--tol' $BadgeTol '--thresh' (Inv $BadgeThresh) '--tplscales' $scales 2>&1
+        foreach ($line in ($out | Select-String '^RESULT ')) {
+            if ($line.ToString() -match 'found=(\d) score=([\d.]+) cx=(\d+) cy=(\d+)') {
+                $score = 0.0
+                [void][double]::TryParse($Matches[2], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$score)
+                $found += [pscustomobject]@{ X = [int]$Matches[3]; Y = [int]$Matches[4]; Score = $score; Kind = $pair[1] }
+            }
         }
     }
-    return @($icons | Sort-Object Y)
+    # Merge Omega+Alpha hits. Each row has exactly one badge, so collapse any near-duplicate
+    # Y (a rare cross-match) keeping the higher score. Then sort strictly top-to-bottom.
+    $rowGap = [int]($rect.H * 0.03)
+    $merged = @()
+    foreach ($b in ($found | Sort-Object -Property @{ Expression = 'Score'; Descending = $true })) {
+        $dup = $false
+        foreach ($m in $merged) { if ([math]::Abs($m.Y - $b.Y) -lt $rowGap) { $dup = $true; break } }
+        if (-not $dup) { $merged += $b }
+    }
+    # Real badges all sit in ONE vertical column; drop off-column outliers (stray matches)
+    # by keeping only hits whose X is near the median X of all hits.
+    if ($merged.Count -ge 2) {
+        $xs = @($merged | ForEach-Object { $_.X } | Sort-Object)
+        $medX = $xs[[int]($xs.Count / 2)]
+        $xTol = [int]($rect.W * 0.025)
+        $merged = @($merged | Where-Object { [math]::Abs($_.X - $medX) -le $xTol })
+    }
+    return @($merged | Sort-Object Y)
 }
 
-# Select account #$idx (0-based, top-to-bottom). Re-detects icons each call so the
-# launcher's reflow (selected expands, others collapse) is handled. Clicking the icon
-# selects the account; clicking the already-selected one is a safe no-op (verified live).
+# Select account #$idx (0-based, top-to-bottom). Re-detects badges each call so the
+# launcher's reflow (selected expands, others collapse) is handled. Clicks the account row
+# just LEFT of its subscription badge - never ON the badge (which could open a subscription
+# page) - which selects the account; re-clicking the selected one is a harmless no-op.
 function Select-AccountByIndex([int]$idx) {
     Focus-Launcher
     foreach ($try in 1..2) {
-        $icons = Get-AccountIcons
-        if ($icons.Count -gt $idx) {
-            $ic = $icons[$idx]
-            Click $ic.X $ic.Y
+        $badges = Get-AccountBadges
+        if ($badges.Count -gt $idx) {
+            $b = $badges[$idx]
+            $lr = Get-ContentRect (Get-Launcher)
+            $off = if ($lr) { [int]($lr.W * 0.035) } else { 50 }   # step left into the row body
+            Click ($b.X - $off) $b.Y
             Start-Sleep -Milliseconds 1400
             return $true
         }
         Start-Sleep -Milliseconds 600
     }
-    Log "  Could not locate account icon #$($idx + 1)." 'Yellow'
+    Log "  Could not locate account #$($idx + 1)." 'Yellow'
     return $false
 }
 
@@ -492,11 +524,11 @@ if (-not $NoLaunch) {
 
 if ($All) {
     Focus-Launcher
-    $icons = Get-AccountIcons
-    $n = $icons.Count
+    $badges = Get-AccountBadges
+    $n = $badges.Count
     if ($n -lt 1) {
-        Log "No account icons detected in the launcher - is it open and on the EVE Online tab?" 'Red'
-        Popup "No account icons found in the launcher. Open the EVE launcher on the EVE Online tab and retry." 48
+        Log "No account badges detected in the launcher - is it open and on the EVE Online tab?" 'Red'
+        Popup "No accounts found in the launcher. Open the EVE launcher on the EVE Online tab and retry." 48
         return
     }
     Log ("Detected {0} account(s) in the launcher." -f $n) 'Cyan'
