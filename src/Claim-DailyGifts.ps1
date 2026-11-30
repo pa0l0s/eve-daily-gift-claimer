@@ -77,7 +77,17 @@ foreach ($c in ($pyCands | Select-Object -Unique)) {
 }
 if (-not $PyExe) { $PyExe = if ($env:EVE_PYEXE) { $env:EVE_PYEXE } else { 'python' } }
 
-$LauncherExe  = 'C:\EVE\eve-online.exe'
+# EVE launcher exe. Classic installs live at C:\EVE; the current Windows one-click
+# installer puts it under %LOCALAPPDATA%\eve-online\app-<ver>. Pick whichever exists
+# (override with $env:EVE_LAUNCHER). $null is fine: if the launcher is already running we
+# never need the path, and if it isn't we warn instead of crashing.
+$LauncherExe = $null
+$lCands = @()
+if ($env:EVE_LAUNCHER) { $lCands += $env:EVE_LAUNCHER }
+$lCands += 'C:\EVE\eve-online.exe'
+$lCands += @(Get-ChildItem "$env:LOCALAPPDATA\eve-online\app-*\eve-online.exe" -ErrorAction SilentlyContinue |
+             Sort-Object FullName -Descending | Select-Object -Expand FullName)
+foreach ($c in $lCands) { if ($c -and (Test-Path $c)) { $LauncherExe = $c; break } }
 $LauncherArgs = '--product=eve-online'
 
 # ---- Resolution independence -------------------------------------------------
@@ -543,9 +553,25 @@ $mode = if ($Test) { 'TEST - no clicking' } else { 'REAL - will claim' }
 Log ("=== EVE daily-gift claim ({0}) {1} ===" -f $mode, $(if ($All) { '[ALL accounts]' } else { '[selected account]' })) 'Cyan'
 
 if (-not $NoLaunch) {
-    Log "Launching EVE launcher..."
-    Start-Process -FilePath $LauncherExe -ArgumentList $LauncherArgs | Out-Null
-    Start-Sleep -Seconds 8
+    if (Get-Launcher) {
+        Log "EVE launcher already running - skipping launch."
+    }
+    elseif ($LauncherExe) {
+        Log ("Launching EVE launcher ({0})..." -f $LauncherExe)
+        try { Start-Process -FilePath $LauncherExe -ArgumentList $LauncherArgs | Out-Null }
+        catch { Log ("Could not start launcher: {0}" -f $_.Exception.Message) 'Yellow' }
+        Start-Sleep -Seconds 8
+    }
+    else {
+        Log 'EVE launcher exe not found (C:\EVE or %LOCALAPPDATA%\eve-online). Set $env:EVE_LAUNCHER, or just open the launcher yourself.' 'Yellow'
+    }
+    # Wait (up to ~40s) for the launcher window, whether we started it or it was opening.
+    for ($w = 0; $w -lt 10 -and -not (Get-Launcher); $w++) { Start-Sleep -Seconds 4 }
+    if (-not (Get-Launcher)) {
+        Log "EVE launcher window still not found - open the launcher on the EVE Online tab and retry." 'Red'
+        Popup "EVE launcher not found. Open it on the EVE Online tab and retry." 48
+        return
+    }
 }
 
 if ($All) {
