@@ -95,9 +95,18 @@ $YesTpls     = @('quit_yes.png')
 $PlayNowTpl  = 'play_now.png'
 
 # Fractional regions (x0,y0,x1,y1 as fractions of the owning window's content rect).
-$PlayNowFrac = @(0.48, 0.46, 0.78, 0.62)       # launcher: PLAY NOW button area
-$ClaimFrac   = @(0.56, 0.66, 0.78, 0.86)       # client:   Daily Login "Claim" button
-$YesFrac     = @(0.34, 0.46, 0.52, 0.70)       # client:   Quit Game "Yes" button
+$PlayNowFrac = @(0.42, 0.36, 0.82, 0.66)       # launcher: PLAY NOW button area (wide: the
+                                                 # button's vertical position varies by build)
+
+# In-CLIENT popups (Daily "Claim", Quit "Yes") are horizontally CENTRED and a FIXED pixel size, so
+# a button sits a fixed px OFFSET from the client centre regardless of client width or how many
+# monitors the client spans - NOT at a fixed fraction (that fails once the client is wider than the
+# 1080p reference, or maximised across a dual-monitor desktop). So we search a small box anchored to
+# the client CENTRE: x = centre + [xOffLo, xOffHi] px, with a fractional Y band (the vertical
+# position does scale with resolution). A small, centre-anchored box also keeps the match FAST even
+# though Get-Shot captures the whole (possibly 5120-wide) virtual desktop. @(xOffLo,xOffHi,fy0,fy1):
+$ClaimBox = @(40, 600, 0.69, 0.80)      # "Claim": bottom-right of the centred Daily popup (right of centre)
+$YesBox   = @(-430, 110, 0.44, 0.68)    # Quit "Yes": in the centred confirm dialog (just left of centre)
 
 # Account detection: match the per-account SUBSCRIPTION BADGE - the Omega/Alpha hexagon
 # shown on EVERY account row. This is present on every launcher build, unlike the old
@@ -203,6 +212,15 @@ function Get-Region($rect, [double[]]$frac) {
         [int]($rect.X + $frac[0] * $rect.W), [int]($rect.Y + $frac[1] * $rect.H),
         [int]($rect.X + $frac[2] * $rect.W), [int]($rect.Y + $frac[3] * $rect.H)
     )
+}
+
+# Centre-anchored pixel region for a CENTRED, fixed-size in-client popup button (see $ClaimBox).
+# x = client-centre + [box[0], box[1]] px; y = fractional band box[2]..box[3] of client height.
+# Stable across client width / monitor span, and small => fast to match on a large capture.
+function Get-CenterRegion($rect, [double[]]$box) {
+    $cx = [int]($rect.X + $rect.W / 2)
+    return @(($cx + [int]$box[0]), [int]($rect.Y + $box[2] * $rect.H),
+             ($cx + [int]$box[1]), [int]($rect.Y + $box[3] * $rect.H))
 }
 
 # Format a number with a '.' decimal separator regardless of Windows locale (the user's
@@ -345,7 +363,10 @@ function Close-Client {
         Click ($wr.Right - [int](25 * $sf)) ($wr.Top + [int](15 * $sf))   # title-bar X -> Quit Game dialog
         Start-Sleep -Milliseconds 1600
         $shot = Join-Path $Cap 'claim_close.png'; Get-Shot $shot
-        $yes = if ($crect) { Find-Smart $shot $YesTpls $crect $ClientRefW 'yes' 0.72 2 2 0 $YesFrac @(0.8, 0.9, 1.0, 1.1, 1.2) }
+        # Same as Claim: the Quit-dialog "Yes" is a fixed-size centred UI button - match at full
+        # res (scale 1) with absolute scales ~1.0, inside a small box anchored to the client CENTRE
+        # (Get-CenterRegion $YesBox), so it is found on any width / monitor span and stays fast.
+        $yes = if ($crect) { Find-Template $shot $YesTpls (Get-CenterRegion $crect $YesBox) 0.72 1 0 (Get-TplScales $crect $crect.W @(0.9, 1.0, 1.1)) }
                else { Find-Template $shot $YesTpls @(($wr.Left + 700), ($wr.Top + 520), ($wr.Left + 940), ($wr.Top + 720)) 0.72 2 0 '1' }
         if ($yes.Found) { Click $yes.X $yes.Y; Start-Sleep -Milliseconds 2500 }
         else { Log 'Quit "Yes" not matched - retrying...' 'Yellow'; Start-Sleep -Milliseconds 1000 }
@@ -452,7 +473,12 @@ function Invoke-OneAccount([string]$label) {
             $crect = Get-ContentRect $cp
             if ($crect) {
                 $shot = Join-Path $Cap 'claim_scan.png'; Get-Shot $shot
-                $claim = Find-Smart $shot $ClaimTpls $crect $ClientRefW 'claim' 0.74 2 2 0 $ClaimFrac @(0.8, 0.9, 1.0, 1.1, 1.2)
+                # Match the Claim button at FULL res (scale 1 - the small 110x33 button is lost to
+                # scale-2 downsampling on a high-res client) with ABSOLUTE template scales ~1.0
+                # (refW = rect's own width => Get-TplScales returns $mult verbatim), inside a small
+                # box anchored to the client CENTRE (Get-CenterRegion) rather than a fraction of the
+                # whole width - so it works on any width / monitor span and stays fast.
+                $claim = Find-Template $shot $ClaimTpls (Get-CenterRegion $crect $ClaimBox) 0.74 1 0 (Get-TplScales $crect $crect.W @(0.9, 1.0, 1.1))
                 if ($claim.Found) { break }
             }
         }
@@ -486,7 +512,7 @@ function Invoke-OneAccount([string]$label) {
                 $vrect = Get-ContentRect $cpc
                 if (-not $vrect) { $aborted = $true; break }
                 $vshot = Join-Path $Cap ("claim_check{0}.png" -f ($clicks + 1)); Get-Shot $vshot
-                $chk = Find-Template $vshot $ClaimTpls (Get-Region $vrect $ClaimFrac) 0.74 2 0 (Get-TplScales $vrect $ClientRefW @(0.8, 0.9, 1.0, 1.1, 1.2))
+                $chk = Find-Template $vshot $ClaimTpls (Get-CenterRegion $vrect $ClaimBox) 0.74 1 0 (Get-TplScales $vrect $vrect.W @(0.9, 1.0, 1.1))
                 if (-not $chk.Found) {
                     if ($clicks -gt 0) { $claimed = $true }   # we clicked and it's now gone = claimed
                     else { $aborted = $true }                 # gone before we ever clicked = popup auto-closed
