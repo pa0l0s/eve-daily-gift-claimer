@@ -31,6 +31,11 @@ if "--tplscales" in args:
     i = args.index("--tplscales")
     tplscales = [float(x) for x in args[i + 1].split(",") if x.strip()]
     del args[i:i + 2]
+coarse = 0
+if "--coarse" in args:
+    i = args.index("--coarse")
+    coarse = int(args[i + 1])
+    del args[i:i + 2]
 for k in ("--tol", "--thresh", "--scale"):
     if k in args:
         i = args.index(k); v = args[i + 1]
@@ -46,6 +51,43 @@ if len(args) >= 6:
     rx0, ry0, rx1, ry1 = map(int, args[2:6])
 else:
     rx0, ry0, rx1, ry1 = 0, 0, FW, FH
+
+# --coarse C: two-pass speed-up for the single-best case. Full-resolution matching of a
+# large region is O(region x template) and gets very slow on a wide/high-DPI capture (e.g.
+# a 5120px dual-monitor desktop). First LOCATE the template cheaply on a C-downsampled
+# haystack over the whole region, then shrink the region to a small box around that hit so
+# the normal (fine) search below runs only there. The reported score/center come entirely
+# from the fine pass, so when the coarse pass localizes the global-best correctly (it keys
+# on the same share metric) the result is identical to a full-region fine search - just far
+# faster. Skipped for --all and when C is not coarser than the fine scale.
+if coarse > max(1, scale) and not find_all:
+    C = coarse
+    hayc = np.asarray(hp.resize((max(1, FW // C), max(1, FH // C)), Image.BILINEAR), dtype=np.int16)
+    Hc, Wc = hayc.shape[:2]
+    cbest = (-1.0, (rx0 + rx1) // 2, (ry0 + ry1) // 2)
+    cx0, cy0 = max(0, rx0 // C), max(0, ry0 // C)
+    cx1, cy1 = min(Wc, rx1 // C), min(Hc, ry1 // C)
+    for f in tplscales:
+        tw0 = max(1, int(round(tp0.width * f))); th0 = max(1, int(round(tp0.height * f)))
+        tplc = np.asarray(tp0.resize((tw0, th0), Image.BILINEAR).resize(
+            (max(1, tw0 // C), max(1, th0 // C)), Image.BILINEAR), dtype=np.int16)
+        tch, tcw = tplc.shape[:2]
+        if cx1 - cx0 < tcw:
+            continue
+        for y in range(cy0, min(cy1, Hc - tch) + 1):
+            band = hayc[y:y + tch, cx0:cx1]
+            if band.shape[1] < tcw:
+                break
+            sw = sliding_window_view(band, (tch, tcw, 3))[0, :, 0]
+            d = np.abs(sw - tplc).max(axis=3)
+            shares = (d <= tol).mean(axis=(1, 2))
+            i = int(shares.argmax())
+            if shares[i] > cbest[0]:
+                fcx = int((cx0 + i + tcw / 2.0) * C); fcy = int((y + tch / 2.0) * C)
+                cbest = (float(shares[i]), fcx, fcy)
+    mtw = int(round(tp0.width * max(tplscales))); mth = int(round(tp0.height * max(tplscales)))
+    mx = mtw // 2 + C * 4; my = mth // 2 + C * 4
+    rx0, ry0, rx1, ry1 = cbest[1] - mx, cbest[2] - my, cbest[1] + mx, cbest[2] + my
 
 S = max(1, scale)
 hay = np.asarray(hp.resize((FW // S, FH // S), Image.BILINEAR), dtype=np.int16)

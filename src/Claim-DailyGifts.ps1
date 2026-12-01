@@ -255,6 +255,12 @@ function Find-Template([string]$shot, [string[]]$tpls, [int[]]$region, [double]$
         $a = @($shot, $tp, $region[0], $region[1], $region[2], $region[3],
                '--thresh', (Inv $thresh), '--scale', $matchScale, '--tplscales', $tplScales)
         if ($tol -gt 0) { $a += @('--tol', $tol) }
+        # Full-res (scale 1) matches of the centre-anchored button boxes are O(region x
+        # template) and crawl on a wide capture (a 5120px dual-monitor desktop took ~49s per
+        # call). Add a coarse locate-then-refine pass there: it finds the button on a /4
+        # downsample, then this fine pass runs only in a small box around it - same score,
+        # ~15x faster. Scale-2 matches are already cheap, so they skip it.
+        if ($matchScale -le 1) { $a += @('--coarse', 4) }
         $out = & $PyExe $Match @a 2>&1
         $hit = $out | Select-String '^RESULT '
         if (-not $hit) { continue }
