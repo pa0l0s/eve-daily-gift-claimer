@@ -103,6 +103,7 @@ $ClientRefW   = 1920; $ClientRefH   = 1080    # char-select client (fullscreen 1
 $ClaimTpls   = @('daily_claim.png')
 $YesTpls     = @('quit_yes.png', 'quit_yes_p10.png')   # 2nd = native capture for wider (2560-px) clients
 $PlayNowTpl  = 'play_now.png'
+$CharSelTpl  = 'charselect.png'   # the "EVE ONLINE" logo at char-select top-centre (loaded-screen anchor)
 
 # Fractional regions (x0,y0,x1,y1 as fractions of the owning window's content rect).
 $PlayNowFrac = @(0.42, 0.36, 0.82, 0.66)       # launcher: PLAY NOW button area (wide: the
@@ -117,6 +118,11 @@ $PlayNowFrac = @(0.42, 0.36, 0.82, 0.66)       # launcher: PLAY NOW button area 
 # though Get-Shot captures the whole (possibly 5120-wide) virtual desktop. @(xOffLo,xOffHi,fy0,fy1):
 $ClaimBox = @(40, 600, 0.69, 0.80)      # "Claim": bottom-right of the centred Daily popup (right of centre)
 $YesBox   = @(-430, 110, 0.44, 0.68)    # Quit "Yes": in the centred confirm dialog (just left of centre)
+$CharSelBox = @(-230, 230, 0.02, 0.22)  # "EVE ONLINE" logo: centred, near the top of the char-select screen
+
+# Once the char-select screen is confirmed loaded, the Daily popup (if any) is already up or
+# never coming, so only wait this many more seconds for it rather than the full client timeout.
+$CharSelGraceSec = 20
 
 # Account detection: match the per-account SUBSCRIPTION BADGE - the Omega/Alpha hexagon
 # shown on EVERY account row. This is present on every launcher build, unlike the old
@@ -476,6 +482,7 @@ function Invoke-OneAccount([string]$label) {
     }
     $deadline = (Get-Date).AddSeconds($ClientTimeoutSec)
     $claim = [pscustomobject]@{ Found = $false; Score = 0.0; X = 0; Y = 0 }
+    $csDeadline = $null   # set once char-select is confirmed loaded; then the wait is capped
     Log "[$label] Waiting for client + Daily Login popup..."
     Start-Sleep -Seconds 18
     while ((Get-Date) -lt $deadline) {
@@ -496,6 +503,19 @@ function Invoke-OneAccount([string]$label) {
                 # whole width - so it works on any width / monitor span and stays fast.
                 $claim = Find-Template $shot $ClaimTpls (Get-CenterRegion $crect $ClaimBox) 0.74 1 0 (Get-TplScales $crect $crect.W @(0.9, 1.0, 1.1))
                 if ($claim.Found) { break }
+                # No Claim yet. If the "EVE ONLINE" logo is up, the client has finished loading to
+                # char-select, so the Daily popup is either already showing or there is no campaign -
+                # don't burn the whole timeout; give it a short grace, then stop. While the client is
+                # still launching/authenticating the logo is absent, $csDeadline stays unset, and the
+                # full timeout applies as before. Cheap (scale-2 match of the big logo, same shot).
+                if (-not $csDeadline) {
+                    $cs = Find-Template $shot @($CharSelTpl) (Get-CenterRegion $crect $CharSelBox) 0.70 2 0 (Get-TplScales $crect $ClientRefW @(0.8, 1.0, 1.2))
+                    if ($cs.Found) {
+                        $csDeadline = (Get-Date).AddSeconds($CharSelGraceSec)
+                        Log ("[$label] Char-select loaded - waiting up to {0}s for a Daily popup..." -f $CharSelGraceSec)
+                    }
+                }
+                if ($csDeadline -and (Get-Date) -gt $csDeadline) { break }
             }
         }
         Start-Sleep -Seconds 5
