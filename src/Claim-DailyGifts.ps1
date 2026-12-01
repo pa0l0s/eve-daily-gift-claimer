@@ -101,7 +101,7 @@ $LauncherRefW = 1556; $LauncherRefH = 883     # EVE launcher content area (measu
 $ClientRefW   = 1920; $ClientRefH   = 1080    # char-select client (fullscreen 1080p)
 
 $ClaimTpls   = @('daily_claim.png')
-$YesTpls     = @('quit_yes.png')
+$YesTpls     = @('quit_yes.png', 'quit_yes_p10.png')   # 2nd = native capture for wider (2560-px) clients
 $PlayNowTpl  = 'play_now.png'
 
 # Fractional regions (x0,y0,x1,y1 as fractions of the owning window's content rect).
