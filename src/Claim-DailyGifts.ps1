@@ -509,7 +509,10 @@ function Invoke-OneAccount([string]$label) {
                 # still launching/authenticating the logo is absent, $csDeadline stays unset, and the
                 # full timeout applies as before. Cheap (scale-2 match of the big logo, same shot).
                 if (-not $csDeadline) {
-                    $cs = Find-Template $shot @($CharSelTpl) (Get-CenterRegion $crect $CharSelBox) 0.70 2 0 (Get-TplScales $crect $ClientRefW @(0.8, 1.0, 1.2))
+                    # tol 30: the backdrop showing between/around the logo letters varies by
+                    # account/scene, so a forgiving tolerance keeps the logo at ~0.80 while a
+                    # black/authenticating frame stays ~0.22 - a wide, safe margin under 0.60.
+                    $cs = Find-Template $shot @($CharSelTpl) (Get-CenterRegion $crect $CharSelBox) 0.60 2 30 (Get-TplScales $crect $ClientRefW @(0.8, 1.0, 1.2))
                     if ($cs.Found) {
                         $csDeadline = (Get-Date).AddSeconds($CharSelGraceSec)
                         Log ("[$label] Char-select loaded - waiting up to {0}s for a Daily popup..." -f $CharSelGraceSec)
